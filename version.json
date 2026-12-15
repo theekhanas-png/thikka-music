@@ -1,0 +1,6 @@
+{
+  "versionCode": 4,
+  "versionName": "0.4.0",
+  "apkUrl": "https://github.com/theekhanas-png/thikka-music/releases/download/v0.4.0/app-debug.apk",
+  "changelog": "Initial Thikka Music build with In-App Updater."
+}
