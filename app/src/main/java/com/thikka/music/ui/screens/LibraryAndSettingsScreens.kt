@@ -12,19 +12,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.thikka.music.InAppUpdater
+import com.thikka.music.UpdateInfo
 
 @Composable
 fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
@@ -97,9 +103,22 @@ fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
 
 @Composable
 fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val currentVersionName = remember { InAppUpdater.getCurrentVersionName(context) }
+    val currentVersionCode = remember { InAppUpdater.getCurrentVersionCode(context) }
+
     var autoUpdateOnWifi by remember { mutableStateOf(true) }
     var ytMusicSignedIn by remember { mutableStateOf(false) }
     var vpnBotFallback by remember { mutableStateOf(true) }
+
+    var isChecking by remember { mutableStateOf(false) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var updateAvailable by remember { mutableStateOf(false) }
+    var latestUpdateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var statusMessage by remember {
+        mutableStateOf("Current version: $currentVersionName ($currentVersionCode)")
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -108,6 +127,106 @@ fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
     ) {
         item {
             Text(text = "Settings › Updates & Info", style = MaterialTheme.typography.headlineLarge)
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(text = "App Updater", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    latestUpdateInfo?.let { info ->
+                        Text(
+                            text = "Latest: ${info.versionName} (${info.versionCode})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (info.changelog.isNotBlank()) {
+                            Text(
+                                text = info.changelog,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+
+                    if (isDownloading) {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Downloading update... $downloadProgress%",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                isChecking = true
+                                statusMessage = "Checking for updates..."
+                                InAppUpdater.checkForUpdate(context) { available, info, error ->
+                                    isChecking = false
+                                    if (error != null) {
+                                        statusMessage = "Update check failed: $error"
+                                    } else {
+                                        updateAvailable = available
+                                        latestUpdateInfo = info
+                                        statusMessage = if (available && info != null) {
+                                            "New update ${info.versionName} available!"
+                                        } else {
+                                            "You are on the latest version ($currentVersionName)."
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isChecking && !isDownloading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isChecking) "Checking..." else "Check Update")
+                        }
+
+                        if (updateAvailable && latestUpdateInfo != null) {
+                            Button(
+                                onClick = {
+                                    val targetUrl = latestUpdateInfo!!.apkUrl
+                                    isDownloading = true
+                                    downloadProgress = 0
+                                    statusMessage = "Starting download..."
+                                    InAppUpdater.downloadAndInstallApk(
+                                        context = context,
+                                        apkUrl = targetUrl,
+                                        onProgress = { pct ->
+                                            downloadProgress = pct
+                                            if (pct >= 100) {
+                                                isDownloading = false
+                                                statusMessage = "Downloaded. Opening installer..."
+                                            }
+                                        },
+                                        onError = { err ->
+                                            isDownloading = false
+                                            statusMessage = err
+                                        }
+                                    )
+                                },
+                                enabled = !isDownloading,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Install")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -173,8 +292,9 @@ fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
                     Text(text = "What's new (0.4.0 • 2026-12-03)", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "• Added automatic updates over Wi-Fi (Settings › Updates)\n" +
-                            "• 0.3.0 (2026-11-29): Daily Mixes 1–4, Mood mixes, Make a mix, Fast search, YouTube Music sign-in improvements, Add playlist via link, What's new, Open-source licenses, Sound effects (Slowed, Sped up, Reverb, Nightcore, Bass boost, 10-band EQ), Downloads inside the app, VPN/bot-check fallback.",
+                        text = "• Added In-App Updater in Settings\n" +
+                            "• Added automatic updates over Wi-Fi (Settings › Updates)\n" +
+                            "• 0.3.0 (2026-11-29): Daily Mixes 1–4, Mood mixes, Make a mix, Fast search, YouTube Music sign-in improvements, Add playlist via link, What's new, Open-source licenses, Sound effects, Downloads inside the app, VPN/bot-check fallback.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
