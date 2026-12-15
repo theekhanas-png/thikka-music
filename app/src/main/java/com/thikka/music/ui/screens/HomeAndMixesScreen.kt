@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -31,12 +33,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,28 +57,48 @@ import com.thikka.music.LyricsFetcher
 import com.thikka.music.MusicPlayerController
 import com.thikka.music.MusicSampleCatalog
 import com.thikka.music.R
+import com.thikka.music.SongSearchEngine
 import com.thikka.music.SongTrack
 
 @Composable
-fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val controller = remember { MusicPlayerController(context) }
-
-    DisposableEffect(Unit) {
-        onDispose { controller.release() }
-    }
-
+fun HomeAndMixesScreen(
+    modifier: Modifier = Modifier,
+    controller: MusicPlayerController
+) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedMood by remember { mutableStateOf("All") }
+    var catalogList by remember { mutableStateOf(MusicSampleCatalog.tracks) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchNotice by remember { mutableStateOf<String?>(null) }
+
     var currentTrack by remember { mutableStateOf<SongTrack?>(MusicSampleCatalog.tracks.firstOrNull()) }
     var isPlaying by remember { mutableStateOf(false) }
     var showLyricsDialog by remember { mutableStateOf(false) }
     var lyricsText by remember { mutableStateOf("Tap Lyrics to load lyrics...") }
 
-    val moods = listOf("All", "Chill", "Focus", "Workout", "Party")
+    val moods = listOf("All", "Chill", "Focus", "Workout", "Party", "Search")
 
-    val filteredTracks = remember(searchQuery, selectedMood) {
-        MusicSampleCatalog.tracks.filter { track ->
+    LaunchedEffect(searchQuery) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.length < 2) {
+            catalogList = MusicSampleCatalog.tracks
+            searchNotice = null
+            isSearching = false
+        } else {
+            isSearching = true
+            SongSearchEngine.searchSongs(
+                query = trimmed,
+                useFallback = controller.vpnFallbackEnabled
+            ) { results, notice ->
+                catalogList = results
+                searchNotice = notice
+                isSearching = false
+            }
+        }
+    }
+
+    val filteredTracks = remember(catalogList, searchQuery, selectedMood) {
+        catalogList.filter { track ->
             val moodOk = selectedMood == "All" || track.mood.equals(selectedMood, ignoreCase = true)
             val queryOk = searchQuery.isBlank() ||
                 track.title.contains(searchQuery, ignoreCase = true) ||
@@ -146,7 +167,7 @@ fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "High Quality • Search • Lyrics",
+                                text = "Search Any Song • Stream • Lyrics",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF9AA4B2)
                             )
@@ -173,8 +194,20 @@ fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
                             tint = Color(0xFF9AA4B2)
                         )
                     },
-                    placeholder = { Text("Search songs, artists, moods...", color = Color(0xFF7D8794)) }
+                    placeholder = { Text("Search any song, artist, mood...", color = Color(0xFF7D8794)) }
                 )
+                if (isSearching) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                searchNotice?.let { note ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF7DD3FC)
+                    )
+                }
             }
 
             item {
@@ -200,6 +233,7 @@ fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
 
             items(filteredTracks, key = { it.id }) { track ->
                 val isSelected = currentTrack?.id == track.id
+                val liked = controller.isFavorite(track)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -234,19 +268,30 @@ fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
                                     text = track.title,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = "${track.artist} • ${track.mood}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF9AA4B2)
+                                    color = Color(0xFF9AA4B2),
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = track.qualityLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF7DD3FC)
+                                    color = Color(0xFF7DD3FC),
+                                    maxLines = 1
                                 )
                             }
+                        }
+
+                        IconButton(onClick = { controller.toggleFavorite(track) }) {
+                            Icon(
+                                imageVector = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (liked) Color(0xFFF43F5E) else Color(0xFF9AA4B2)
+                            )
                         }
 
                         IconButton(onClick = { startTrack(track) }) {
@@ -282,7 +327,7 @@ fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
                             maxLines = 1
                         )
                         Text(
-                            text = "${active.artist} • ${active.qualityLabel}",
+                            text = "${active.artist} • ${controller.selectedPreset} (${controller.playbackSpeed}x)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF9AA4B2),
                             maxLines = 1
