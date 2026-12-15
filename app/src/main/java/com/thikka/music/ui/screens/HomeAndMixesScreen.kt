@@ -1,6 +1,8 @@
 package com.thikka.music.ui.screens
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,18 +17,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,125 +45,315 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.thikka.music.LyricsFetcher
+import com.thikka.music.MusicPlayerController
+import com.thikka.music.MusicSampleCatalog
 import com.thikka.music.R
+import com.thikka.music.SongTrack
 
 @Composable
 fun HomeAndMixesScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val controller = remember { MusicPlayerController(context) }
+
+    DisposableEffect(Unit) {
+        onDispose { controller.release() }
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedMood by remember { mutableStateOf("All") }
+    var currentTrack by remember { mutableStateOf<SongTrack?>(MusicSampleCatalog.tracks.firstOrNull()) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var showLyricsDialog by remember { mutableStateOf(false) }
+    var lyricsText by remember { mutableStateOf("Tap Lyrics to load lyrics...") }
 
-    val dailyMixes = listOf(
-        "Daily Mix 1" to "Fresh picks & trending tracks",
-        "Daily Mix 2" to "Late night chill & deep vibes",
-        "Daily Mix 3" to "High energy & workout beats",
-        "Daily Mix 4" to "Throwbacks & evergreen hits"
-    )
-    val moods = listOf("All", "Chill", "Focus", "Workout", "Party", "Sad/Vibe")
+    val moods = listOf("All", "Chill", "Focus", "Workout", "Party")
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    val filteredTracks = remember(searchQuery, selectedMood) {
+        MusicSampleCatalog.tracks.filter { track ->
+            val moodOk = selectedMood == "All" || track.mood.equals(selectedMood, ignoreCase = true)
+            val queryOk = searchQuery.isBlank() ||
+                track.title.contains(searchQuery, ignoreCase = true) ||
+                track.artist.contains(searchQuery, ignoreCase = true) ||
+                track.mood.contains(searchQuery, ignoreCase = true)
+            moodOk && queryOk
+        }
+    }
+
+    LaunchedEffect(currentTrack, showLyricsDialog) {
+        val active = currentTrack
+        if (showLyricsDialog && active != null) {
+            lyricsText = "Searching lyrics..."
+            LyricsFetcher.fetchLyrics(active) { result ->
+                lyricsText = result
+            }
+        }
+    }
+
+    fun startTrack(track: SongTrack) {
+        currentTrack = track
+        controller.playTrack(track)
+        isPlaying = true
+    }
+
+    fun playNextTrack() {
+        val list = filteredTracks.ifEmpty { MusicSampleCatalog.tracks }
+        val currentIdx = list.indexOfFirst { it.id == currentTrack?.id }
+        val nextTrack = list[(currentIdx + 1) % list.size]
+        startTrack(nextTrack)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0D12))
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.nimaa),
-                        contentDescription = "Thikka Music Cover",
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(text = "Thikka Music", style = MaterialTheme.typography.headlineLarge)
-                        Text(
-                            text = "Mixes • Fast Search • Effects",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.nimaa),
+                            contentDescription = "Thikka Music Cover",
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
                         )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Thikka Music",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "High Quality • Search • Lyrics",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF9AA4B2)
+                            )
+                        }
                     }
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_20),
+                        contentDescription = "Badge",
+                        modifier = Modifier.size(30.dp)
+                    )
                 }
-                Image(
-                    painter = painterResource(id = R.drawable.ic_20),
-                    contentDescription = "Badge",
-                    modifier = Modifier.size(32.dp)
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = Color(0xFF9AA4B2)
+                        )
+                    },
+                    placeholder = { Text("Search songs, artists, moods...", color = Color(0xFF7D8794)) }
                 )
             }
-        }
 
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text("Fast search songs, artists, mixes...") }
-            )
-        }
-
-        item {
-            Button(
-                onClick = { },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Make a mix")
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(moods) { mood ->
+                        FilterChip(
+                            selected = selectedMood == mood,
+                            onClick = { selectedMood = mood },
+                            label = { Text(mood) }
+                        )
+                    }
+                }
             }
-        }
 
-        item {
-            Text(text = "Mood mixes", style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(moods) { mood ->
-                    FilterChip(
-                        selected = selectedMood == mood,
-                        onClick = { selectedMood = mood },
-                        label = { Text(mood) }
-                    )
+            item {
+                Text(
+                    text = "Tracks (${filteredTracks.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            items(filteredTracks, key = { it.id }) { track ->
+                val isSelected = currentTrack?.id == track.id
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { startTrack(track) },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) Color(0xFF1D2436) else Color(0xFF141822)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.nimaa),
+                                contentDescription = track.title,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${track.artist} • ${track.mood}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF9AA4B2)
+                                )
+                                Text(
+                                    text = track.qualityLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF7DD3FC)
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { startTrack(track) }) {
+                            Icon(
+                                imageVector = if (isSelected && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Play",
+                                tint = Color.White
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        item {
-            Text(text = "Daily Mixes", style = MaterialTheme.typography.titleLarge)
-        }
-
-        items(dailyMixes) { (title, subtitle) ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        currentTrack?.let { active ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF161B28),
+                tonalElevation = 6.dp
+            ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.nimaa),
-                        contentDescription = title,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(10.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(text = title, style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "$subtitle • $selectedMood",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = active.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${active.artist} • ${active.qualityLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA4B2),
+                            maxLines = 1
                         )
                     }
+
+                    IconButton(onClick = { showLyricsDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = Color(0xFFA5B4FC)
+                        )
+                    }
+
+                    IconButton(onClick = {
+                        if (isPlaying) {
+                            controller.player.pause()
+                            isPlaying = false
+                        } else {
+                            controller.playTrack(active)
+                            isPlaying = true
+                        }
+                    }) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = "Toggle Play",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(onClick = { playNextTrack() }) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Next",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLyricsDialog && currentTrack != null) {
+        Dialog(onDismissRequest = { showLyricsDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF141925),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(18.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = currentTrack!!.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = currentTrack!!.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF9AA4B2)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = lyricsText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFE2E8F0)
+                    )
                 }
             }
         }
