@@ -49,7 +49,7 @@ android {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
-    val media3Version = "1.11.0"
+    val media3Version = "1.4.1"
 
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
