@@ -38,6 +38,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        jniLibs {
+            excludes += "**/libandroidx.graphics.path.so"
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
