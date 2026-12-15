@@ -1,4 +1,4 @@
-package com.thikka.music.ui.screens
+  package com.thikka.music.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,14 +26,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.thikka.music.MusicPlayerController
 
 @Composable
-fun EffectsAndDownloadsScreen(modifier: Modifier = Modifier) {
+fun EffectsAndDownloadsScreen(
+    modifier: Modifier = Modifier,
+    controller: MusicPlayerController
+) {
     val presets = listOf("Normal", "Slowed", "Sped up", "Reverb", "Nightcore", "Bass boost")
-    var selectedPreset by remember { mutableStateOf("Normal") }
-    var eqEnabled by remember { mutableStateOf(true) }
-    var bassGain by remember { mutableFloatStateOf(0.6f) }
     var inAppDownloadsOnly by remember { mutableStateOf(true) }
+    var eqEnabled by remember { mutableStateOf(controller.eqEnabled) }
+    var bassGain by remember { mutableFloatStateOf(controller.bassGain) }
 
     val bands = remember {
         mutableStateListOf(
@@ -58,7 +61,7 @@ fun EffectsAndDownloadsScreen(modifier: Modifier = Modifier) {
         item {
             Text(text = "Sound Effects & 10-Band EQ", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Slowed • Sped up • Reverb • Nightcore • Bass boost",
+                text = "Preset: ${controller.selectedPreset} • Speed ${"%.2f".format(controller.playbackSpeed)}x • Pitch ${"%.2f".format(controller.playbackPitch)}x",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -68,8 +71,11 @@ fun EffectsAndDownloadsScreen(modifier: Modifier = Modifier) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(presets) { preset ->
                     FilterChip(
-                        selected = selectedPreset == preset,
-                        onClick = { selectedPreset = preset },
+                        selected = controller.selectedPreset == preset,
+                        onClick = {
+                            controller.applyAudioEffectPreset(preset)
+                            bassGain = controller.bassGain
+                        },
                         label = { Text(preset) }
                     )
                 }
@@ -84,14 +90,54 @@ fun EffectsAndDownloadsScreen(modifier: Modifier = Modifier) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = "10-Band Equalizer", style = MaterialTheme.typography.titleLarge)
-                        Switch(checked = eqEnabled, onCheckedChange = { eqEnabled = it })
+                        Text(text = "10-Band Equalizer & Tempo", style = MaterialTheme.typography.titleLarge)
+                        Switch(
+                            checked = eqEnabled,
+                            onCheckedChange = {
+                                eqEnabled = it
+                                controller.eqEnabled = it
+                            }
+                        )
                     }
 
-                    Text(text = "Bass Boost", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "Playback Speed (${"%.2f".format(controller.playbackSpeed)}x)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = controller.playbackSpeed,
+                        onValueChange = {
+                            controller.playbackSpeed = it
+                            controller.applyPlaybackParameters()
+                        },
+                        valueRange = 0.5f..2.0f,
+                        enabled = eqEnabled
+                    )
+
+                    Text(
+                        text = "Pitch (${"%.2f".format(controller.playbackPitch)}x)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = controller.playbackPitch,
+                        onValueChange = {
+                            controller.playbackPitch = it
+                            controller.applyPlaybackParameters()
+                        },
+                        valueRange = 0.5f..2.0f,
+                        enabled = eqEnabled
+                    )
+
+                    Text(
+                        text = "Bass Boost (${(bassGain * 100).toInt()}%)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Slider(
                         value = bassGain,
-                        onValueChange = { bassGain = it },
+                        onValueChange = {
+                            bassGain = it
+                            controller.bassGain = it
+                        },
                         enabled = eqEnabled
                     )
 
