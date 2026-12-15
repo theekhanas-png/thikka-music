@@ -19,12 +19,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import com.thikka.music.ui.screens.EffectsAndDownloadsScreen
 import com.thikka.music.ui.screens.HomeAndMixesScreen
 import com.thikka.music.ui.screens.LibraryAndLinksScreen
@@ -50,6 +52,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ThikkaMusicApp() {
+    val context = LocalContext.current
+    val controller = remember { MusicPlayerController(context) }
+
+    DisposableEffect(Unit) {
+        onDispose { controller.release() }
+    }
+
     val tabs = listOf(
         NavTab("Home", Icons.Default.Home),
         NavTab("Effects", Icons.Default.GraphicEq),
@@ -75,10 +84,14 @@ fun ThikkaMusicApp() {
     ) { innerPadding ->
         val screenModifier = Modifier.padding(innerPadding)
         when (selectedIndex) {
-            0 -> HomeAndMixesScreen(modifier = screenModifier)
-            1 -> EffectsAndDownloadsScreen(modifier = screenModifier)
-            2 -> LibraryAndLinksScreen(modifier = screenModifier)
-            else -> SettingsAndAboutScreen(modifier = screenModifier)
+            0 -> HomeAndMixesScreen(modifier = screenModifier, controller = controller)
+            1 -> EffectsAndDownloadsScreen(modifier = screenModifier, controller = controller)
+            2 -> LibraryAndLinksScreen(
+                modifier = screenModifier,
+                controller = controller,
+                onSwitchToHome = { selectedIndex = 0 }
+            )
+            else -> SettingsAndAboutScreen(modifier = screenModifier, controller = controller)
         }
     }
 }
