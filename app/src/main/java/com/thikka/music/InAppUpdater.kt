@@ -54,10 +54,13 @@ object InAppUpdater {
     ) {
         Thread {
             try {
+                HttpURLConnection.setFollowRedirects(true)
                 val conn = (URL(VERSION_JSON_URL).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
+                    instanceFollowRedirects = true
                     connectTimeout = 10000
                     readTimeout = 10000
+                    setRequestProperty("User-Agent", "ThikkaMusic-Updater")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
@@ -100,31 +103,46 @@ object InAppUpdater {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ).apply {
+                    if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 context.startActivity(intent)
-                onError("Please allow 'Install unknown apps' for Thikka Music and tap update again.")
+                onError("Please allow 'Install unknown apps' for Thikka Music and tap Install again.")
                 return
             }
         }
 
         Thread {
             try {
+                HttpURLConnection.setFollowRedirects(true)
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 val apkFile = File(updatesDir, "thikka_music_update.apk")
+                if (apkFile.exists()) {
+                    apkFile.delete()
+                }
 
                 val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
                     instanceFollowRedirects = true
                     connectTimeout = 15000
                     readTimeout = 30000
+                    setRequestProperty("User-Agent", "ThikkaMusic-Updater")
                 }
                 conn.connect()
 
-                val totalBytes = conn.contentLength
-                var downloadedBytes = 0
+                if (conn.responseCode !in 200..299) {
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    throw IllegalStateException("Download failed (HTTP $code)")
+                }
+
+                val totalBytes = conn.contentLengthLong
+                var downloadedBytes = 0L
 
                 conn.inputStream.use { input ->
                     FileOutputStream(apkFile).use { output ->
-                        val buffer = ByteArray(8192)
+                        val buffer = ByteArray(16384)
+                        var lastPct = -1
                         while (true) {
                             val read = input.read(buffer)
                             if (read == -1) break
@@ -132,13 +150,26 @@ object InAppUpdater {
                             downloadedBytes += read
                             if (totalBytes > 0) {
                                 val pct = ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                (context as? Activity)?.runOnUiThread { onProgress(pct) }
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    (context as? Activity)?.runOnUiThread { onProgress(pct) }
+                                }
+                            } else {
+                                val indeterminatePct = ((downloadedBytes / 100_000L).toInt()).coerceIn(1, 95)
+                                if (indeterminatePct != lastPct) {
+                                    lastPct = indeterminatePct
+                                    (context as? Activity)?.runOnUiThread { onProgress(indeterminatePct) }
+                                }
                             }
                         }
                         output.flush()
                     }
                 }
                 conn.disconnect()
+
+                if (!apkFile.exists() || apkFile.length() < 100_000L) {
+                    throw IllegalStateException("Downloaded APK file is incomplete or invalid.")
+                }
 
                 val apkUri = FileProvider.getUriForFile(
                     context,
@@ -149,13 +180,18 @@ object InAppUpdater {
                 val installIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(apkUri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 }
 
                 (context as? Activity)?.runOnUiThread {
                     onProgress(100)
                     context.startActivity(installIntent)
-                } ?: context.startActivity(installIntent)
+                } ?: run {
+                    onProgress(100)
+                    context.startActivity(installIntent)
+                }
             } catch (e: Exception) {
                 (context as? Activity)?.runOnUiThread {
                     onError(e.message ?: "Download failed")
