@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "0.5.0",
-  "apkUrl": "https://github.com/theekhanas-png/thikka-music/releases/download/v0.5.0/app-debug.apk",
-  "changelog": "Dark UI, Media3 ExoPlayer playback, Search, Mood filters, and Lyrics lookup added."
+  "versionCode": 6,
+  "versionName": "0.6.0",
+  "apkUrl": "https://github.com/theekhanas-png/thikka-music/releases/download/v0.6.0/app-debug.apk",
+  "changelog": "Live song search, speed/pitch/effects presets, saved library & playlists."
 }
