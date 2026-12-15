@@ -1,5 +1,6 @@
 package com.thikka.music.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,12 +30,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.thikka.music.InAppUpdater
+import com.thikka.music.MusicPlayerController
 import com.thikka.music.UpdateInfo
 
 @Composable
-fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
+fun LibraryAndLinksScreen(
+    modifier: Modifier = Modifier,
+    controller: MusicPlayerController,
+    onSwitchToHome: () -> Unit = {}
+) {
     var playlistLink by remember { mutableStateOf("") }
-    val importedPlaylists = remember { mutableStateListOf<String>() }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -45,10 +49,45 @@ fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
         item {
             Text(text = "Library & Playlists", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Add playlists via link • Saved tracks & mixes",
+                text = "Liked tracks (${controller.savedTracks.size}) • Playlists (${controller.importedPlaylists.size})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(text = "Liked / Saved Tracks", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (controller.savedTracks.isEmpty()) {
+                        Text(
+                            text = "Tap the heart icon on any track in Home to save it here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        controller.savedTracks.forEach { song ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        controller.playTrack(song)
+                                        onSwitchToHome()
+                                    }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Text(text = song.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "${song.artist} • Tap to play",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -67,7 +106,7 @@ fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
                     Button(
                         onClick = {
                             if (playlistLink.isNotBlank()) {
-                                importedPlaylists.add(playlistLink.trim())
+                                controller.importedPlaylists.add(0, playlistLink.trim())
                                 playlistLink = ""
                             }
                         },
@@ -82,16 +121,19 @@ fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(text = "Imported Playlists (${importedPlaylists.size})", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Imported Playlists (${controller.importedPlaylists.size})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
-                    if (importedPlaylists.isEmpty()) {
+                    if (controller.importedPlaylists.isEmpty()) {
                         Text(
                             text = "No playlists added yet.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        importedPlaylists.forEach { link ->
+                        controller.importedPlaylists.forEach { link ->
                             Text(text = "• $link", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -102,14 +144,17 @@ fun LibraryAndLinksScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
+fun SettingsAndAboutScreen(
+    modifier: Modifier = Modifier,
+    controller: MusicPlayerController
+) {
     val context = LocalContext.current
     val currentVersionName = remember { InAppUpdater.getCurrentVersionName(context) }
     val currentVersionCode = remember { InAppUpdater.getCurrentVersionCode(context) }
 
     var autoUpdateOnWifi by remember { mutableStateOf(true) }
     var ytMusicSignedIn by remember { mutableStateOf(false) }
-    var vpnBotFallback by remember { mutableStateOf(true) }
+    var vpnBotFallback by remember { mutableStateOf(controller.vpnFallbackEnabled) }
 
     var isChecking by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
@@ -280,7 +325,13 @@ fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(checked = vpnBotFallback, onCheckedChange = { vpnBotFallback = it })
+                        Switch(
+                            checked = vpnBotFallback,
+                            onCheckedChange = {
+                                vpnBotFallback = it
+                                controller.vpnFallbackEnabled = it
+                            }
+                        )
                     }
                 }
             }
@@ -289,12 +340,13 @@ fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(text = "What's new (0.4.0 • 2026-12-03)", style = MaterialTheme.typography.titleMedium)
+                    Text(text = "What's new (0.6.0)", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "• Added In-App Updater in Settings\n" +
-                            "• Added automatic updates over Wi-Fi (Settings › Updates)\n" +
-                            "• 0.3.0 (2026-11-29): Daily Mixes 1–4, Mood mixes, Make a mix, Fast search, YouTube Music sign-in improvements, Add playlist via link, What's new, Open-source licenses, Sound effects, Downloads inside the app, VPN/bot-check fallback.",
+                        text = "• Live song search & streaming fallback\n" +
+                            "• Working audio presets, Speed & Pitch controls\n" +
+                            "• Liked tracks & playlist link manager in Library\n" +
+                            "• Seamless in-app updater via GitHub Releases",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -307,7 +359,7 @@ fun SettingsAndAboutScreen(modifier: Modifier = Modifier) {
                     Text(text = "Open-source licenses", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "AndroidX, Jetpack Compose, Kotlin, jsoup, Mozilla Rhino, and protobuf third-party notices included.",
+                        text = "AndroidX, Jetpack Compose, Kotlin, Media3 ExoPlayer, and third-party notices included.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
